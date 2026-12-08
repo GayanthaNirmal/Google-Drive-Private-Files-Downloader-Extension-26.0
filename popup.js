@@ -466,7 +466,14 @@ document.addEventListener("DOMContentLoaded", () => {
         const ps = document.createElement('span');
         ps.className = 'ps';
         ps.textContent = 'Starting...';
-        progressText.appendChild(pp);
+        // Percent and, while a video / audio file downloads, its current speed.
+        const pleft = document.createElement('span');
+        pleft.className = 'pleft';
+        const spd = document.createElement('span');
+        spd.className = 'spd hidden';
+        pleft.appendChild(pp);
+        pleft.appendChild(spd);
+        progressText.appendChild(pleft);
         progressText.appendChild(ps);
 
         progressWrap.appendChild(progressBar);
@@ -579,6 +586,37 @@ document.addEventListener("DOMContentLoaded", () => {
             cancelBtn.classList.add('hidden');
             item.classList.remove('is-active');
         }
+
+        // Speed is shown only while bytes are coming in (not for documents,
+        // which are captured page by page, and not while paused or converting).
+        const spd = item.querySelector('.spd');
+        if (spd) {
+            const rid = item.dataset.requestId;
+            const showSpeed = st === 'downloading' && !isDoc && prog.phase !== 'converting';
+            const speed = showSpeed ? updateSpeed(rid, prog.completed || 0) : 0;
+            if (!showSpeed) speedTrack.delete(rid);
+            spd.textContent = speed > 0 ? formatBytes(speed) + '/s' : '';
+            spd.classList.toggle('hidden', !(speed > 0));
+        }
+    }
+
+    // Download speed per item: bytes received since the previous update,
+    // divided by the time between them, smoothed so the number stays steady.
+    const speedTrack = new Map();
+    const SPEED_MIN_INTERVAL_MS = 400;
+    function updateSpeed(rid, bytes) {
+        const now = Date.now();
+        const prev = speedTrack.get(rid);
+        if (!prev || bytes < prev.bytes) {
+            speedTrack.set(rid, { bytes: bytes, t: now, speed: 0 });
+            return 0;
+        }
+        const dt = now - prev.t;
+        if (dt < SPEED_MIN_INTERVAL_MS) return prev.speed;
+        const current = (bytes - prev.bytes) / (dt / 1000);
+        const speed = prev.speed ? prev.speed * 0.6 + current * 0.4 : current;
+        speedTrack.set(rid, { bytes: bytes, t: now, speed: speed });
+        return speed;
     }
 
     function syncList(requests, progress) {
